@@ -46,6 +46,10 @@ const saasAcceptableUseTos =
   'We prohibit pornography and reserve the right to remove any adult entertainment in violation of these terms.';
 assert.deepStrictEqual(signalsFor(saasAcceptableUseTos), []);
 
+const contentDenialTos =
+  'Our platform does not host pornography. This website does not contain sexually explicit material.';
+assert.deepStrictEqual(signalsFor(contentDenialTos), []);
+
 const educational2257Text =
   'This guide provides an overview and explanation of 18 U.S.C. 2257 record-keeping requirements.';
 assert.deepStrictEqual(signalsFor(educational2257Text), []);
@@ -95,6 +99,10 @@ assert.deepStrictEqual(signalsFor(exempt2257Text), ['ICRA:2257']);
 const adultSiteDeclaration =
   'This website contains sexually explicit material intended for consenting adults.';
 assert.deepStrictEqual(signalsFor(adultSiteDeclaration), ['GENERIC:adult']);
+
+const adultDeclarationWithMinorWarning =
+  'This website contains sexually explicit material and minors are not permitted to access it; if you are under 18 you must not enter.';
+assert.deepStrictEqual(signalsFor(adultDeclarationWithMinorWarning), ['GENERIC:adult']);
 
 const adultNoveltyDeclaration =
   'Our website offers adult novelty items and sex toys for discreet delivery.';
