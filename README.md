@@ -5,7 +5,7 @@
 [![Firefox Add-on](https://img.shields.io/badge/Firefox-Add--on-orange?logo=firefox)](https://addons.mozilla.org/en-US/firefox/addon/content-safety-lock/)
 [![Chrome](https://img.shields.io/badge/Chrome-Submitted%20to%20Web%20Store-yellow?logo=googlechrome)](#installation)
 [![Safari](https://img.shields.io/badge/Safari-Build%20from%20source-lightgrey?logo=safari)](documentation/BUILDING.md)
-[![Version](https://img.shields.io/badge/version-1.5.3-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.5.4-blue)](CHANGELOG.md)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue)](LICENSE)
 [![Privacy: 100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-brightgreen)](#privacy-first-by-design)
 
@@ -113,6 +113,7 @@ Content Safety Lock layers multiple detection methods so content can't easily sl
 - **ICRA / SafeSurf PICS ratings** — parses structured ratings for sexual content, violence, profanity, drug references, and gambling
 - **HTML meta tags** — `rating=adult`, `rating=mature`, `rating=restricted`
 - **18 U.S.C. § 2257 compliance links** — detects the legal compliance statements that adult content producers in the US are required to publish, providing an additional signal even when explicit labels are absent
+- **Terms of Service / legal page declarations** — scans same-origin Terms of Service and legal pages for high-precision adult-site declarations (18 U.S.C. § 2257 compliance notices and explicit adult-content self-declarations) while ignoring standard 18+ age boilerplate and Acceptable Use prohibitions
 - **Dynamic content detection** — a `MutationObserver` catches labels injected by JavaScript after the initial page load (single-page apps, infinite scroll)
 - **Iframe detection** — embedded frames with adult labels are blocked independently
 

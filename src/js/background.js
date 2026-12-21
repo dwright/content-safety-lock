@@ -19,10 +19,11 @@ setTimeout(() => {
 // ============ Policy Page Cache ============
 
 const POLICY_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const POLICY_CACHE_VERSION = 2;
 
 /**
  * In-memory cache for same-session fast lookups.
- * Keyed by hostname; value: { signals: string[], fetchedAtEpochMs: number }
+ * Keyed by hostname; value: { version: number, signals: string[], details: string[], fetchedAtEpochMs: number }
  */
 const policyPageMemoryCache = new Map();
 
@@ -42,14 +43,14 @@ async function savePolicyCacheEntry(hostname, entry) {
 
 /**
  * Load the cache entry for a hostname from browserAPI.storage.local.
- * Returns null if absent or expired.
+ * Returns null if absent, outdated version, or expired.
  */
 async function loadPolicyCacheEntry(hostname) {
   try {
     const stored = await browserAPI.storage.local.get('policyPageCache');
     const cache = stored.policyPageCache || {};
     const entry = cache[hostname];
-    if (!entry) return null;
+    if (!entry || entry.version !== POLICY_CACHE_VERSION) return null;
     if (Date.now() - entry.fetchedAtEpochMs > POLICY_CACHE_TTL_MS) return null;
     return entry;
   } catch (err) {
@@ -58,7 +59,7 @@ async function loadPolicyCacheEntry(hostname) {
 }
 
 /**
- * Prune all expired entries from the persisted policy page cache.
+ * Prune all expired or outdated entries from the persisted policy page cache.
  */
 async function pruneStaleCache() {
   try {
@@ -67,7 +68,8 @@ async function pruneStaleCache() {
     const now = Date.now();
     let pruned = false;
     for (const hostname of Object.keys(cache)) {
-      if (now - cache[hostname].fetchedAtEpochMs > POLICY_CACHE_TTL_MS) {
+      const entry = cache[hostname];
+      if (!entry || entry.version !== POLICY_CACHE_VERSION || now - entry.fetchedAtEpochMs > POLICY_CACHE_TTL_MS) {
         delete cache[hostname];
         policyPageMemoryCache.delete(hostname);
         pruned = true;
@@ -83,10 +85,12 @@ async function pruneStaleCache() {
 }
 
 /**
- * Fetch a single URL and extract plain text from the HTML response.
+ * Fetch a single same-origin URL and extract plain text from the HTML response.
+ * Rejects responses that redirect to a different origin so cross-origin text is
+ * neither classified nor surfaced in block details.
  * Returns the lowercased text content, or null on failure.
  */
-async function fetchPolicyPageText(url) {
+async function fetchPolicyPageText(url, expectedOrigin) {
   try {
     const response = await fetch(url, {
       method: 'GET',
@@ -95,11 +99,23 @@ async function fetchPolicyPageText(url) {
       signal: AbortSignal.timeout(8000)
     });
     if (!response.ok) return null;
+    if (expectedOrigin && response.url) {
+      let finalOrigin;
+      try {
+        finalOrigin = new URL(response.url).origin;
+      } catch {
+        return null;
+      }
+      if (finalOrigin !== expectedOrigin) {
+        console.log('[BG] Skipping cross-origin policy redirect:', url, '->', response.url);
+        return null;
+      }
+    }
     const html = await response.text();
-    // Strip tags and decode entities using a simple regex approach safe for
-    // background context (no DOM available in MV2 background pages).
-    const withoutTags = html.replace(/<[^>]+>/g, ' ');
-    return withoutTags.toLowerCase();
+    if (typeof extractPlainTextFromHtml === 'function') {
+      return extractPlainTextFromHtml(html);
+    }
+    return html.toLowerCase();
   } catch (err) {
     console.log('[BG] fetchPolicyPageText failed for', url, ':', err);
     return null;
@@ -107,16 +123,20 @@ async function fetchPolicyPageText(url) {
 }
 
 /**
- * Given a list of candidate policy-page URLs from a single origin, check
- * each one for age-verification language and vocabulary matches.
+ * Given a list of candidate policy-page URLs from a single origin, scan
+ * each one for high-precision adult-site declarations (e.g. 2257 notices
+ * and explicit adult-content self-declarations).
  * Results are cached by hostname for POLICY_CACHE_TTL_MS.
  *
  * Returns { signals: string[], details: string[] }
  */
 async function fetchAndScanPolicyPages(candidateUrls, originUrl) {
   let hostname;
+  let expectedOrigin;
   try {
-    hostname = new URL(originUrl).hostname;
+    const parsedOrigin = new URL(originUrl);
+    hostname = parsedOrigin.hostname;
+    expectedOrigin = parsedOrigin.origin;
   } catch {
     return { signals: [], details: [] };
   }
@@ -124,7 +144,7 @@ async function fetchAndScanPolicyPages(candidateUrls, originUrl) {
   // Check in-memory cache first.
   if (policyPageMemoryCache.has(hostname)) {
     const cached = policyPageMemoryCache.get(hostname);
-    if (Date.now() - cached.fetchedAtEpochMs <= POLICY_CACHE_TTL_MS) {
+    if (cached.version === POLICY_CACHE_VERSION && Date.now() - cached.fetchedAtEpochMs <= POLICY_CACHE_TTL_MS) {
       console.log('[BG] Policy cache hit (memory) for', hostname);
       return { signals: cached.signals, details: cached.details };
     }
@@ -145,26 +165,16 @@ async function fetchAndScanPolicyPages(candidateUrls, originUrl) {
 
   for (const url of candidateUrls.slice(0, 3)) {
     console.log('[BG] Fetching policy page:', url);
-    const text = await fetchPolicyPageText(url);
+    const text = await fetchPolicyPageText(url, expectedOrigin);
     if (!text) continue;
 
-    // Age-verification text patterns.
-    if (typeof matchesAgeVerificationText === 'function' && matchesAgeVerificationText(text)) {
-      if (!signals.includes('ICRA:ageVerification')) {
-        signals.push('ICRA:ageVerification');
-        details.push('Age verification language found on: ' + url);
-        console.log('[BG] Age-verification language found on', url);
-      }
-    }
-
-    // Vocabulary matching against lowercased text.
-    if (typeof detectMetaVocabulary === 'function') {
-      const vocabSignals = detectMetaVocabulary(null, text);
-      for (const sig of vocabSignals) {
-        if (!signals.includes(sig)) {
-          signals.push(sig);
-          details.push('Vocabulary match (' + sig + ') found on: ' + url);
-          console.log('[BG] Vocabulary signal', sig, 'found on', url);
+    if (typeof scanPolicyPageText === 'function') {
+      const matches = scanPolicyPageText(text);
+      for (const match of matches) {
+        if (!signals.includes(match.signal)) {
+          signals.push(match.signal);
+          details.push(`Policy declaration (${match.rule_id}) on ${url}: "${match.excerpt}"`);
+          console.log('[BG] Policy declaration', match.rule_id, '(', match.signal, ') found on', url);
         }
       }
     }
@@ -172,7 +182,7 @@ async function fetchAndScanPolicyPages(candidateUrls, originUrl) {
     if (signals.length > 0) break; // Stop scanning further pages once we have a hit.
   }
 
-  const entry = { signals, details, fetchedAtEpochMs: Date.now() };
+  const entry = { version: POLICY_CACHE_VERSION, signals, details, fetchedAtEpochMs: Date.now() };
   policyPageMemoryCache.set(hostname, entry);
   await savePolicyCacheEntry(hostname, entry);
 
