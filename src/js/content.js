@@ -454,10 +454,9 @@ function watchForDynamicLabels() {
 }
 
 /**
- * Collect candidate policy-page URLs from links on the current page and
- * ask the background script to fetch + scan them for age-verification
- * language.  Only runs on the top-level frame, once per page load, and only
- * when the page itself produced no signals (to avoid redundant work).
+ * Collect candidate same-origin policy-page URLs from links on the current page
+ * and ask the background script to fetch + scan them for high-precision
+ * adult-site declarations. Only runs on the top-level frame, once per page load.
  */
 async function checkPolicyPages() {
   if (window !== window.top) return;
@@ -466,7 +465,7 @@ async function checkPolicyPages() {
   // Gather candidate URLs from anchor text matching POLICY_PAGE_LINK_PATTERNS.
   const patterns = (typeof POLICY_PAGE_LINK_PATTERNS !== 'undefined')
     ? POLICY_PAGE_LINK_PATTERNS
-    : ['terms of service', 'terms of use', 'terms and conditions', 'legal', 'about us', 'privacy policy'];
+    : ['terms of service', 'terms of use', 'terms and conditions', 'legal', '2257'];
 
   const seen = new Set();
   const candidates = [];
@@ -476,6 +475,14 @@ async function checkPolicyPages() {
     const text = (anchor.textContent || anchor.innerText || '').trim().toLowerCase();
     const href = anchor.href;
     if (!href || !href.startsWith('http')) continue;
+
+    let linkUrl;
+    try {
+      linkUrl = new URL(href);
+    } catch {
+      continue;
+    }
+    if (linkUrl.origin !== window.location.origin) continue;
 
     for (const pattern of patterns) {
       if (text.includes(pattern)) {

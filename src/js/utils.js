@@ -572,42 +572,364 @@ const POLICY_PAGE_LINK_PATTERNS = [
   'terms of use',
   'terms and conditions',
   'legal',
-  'about us',
-  'privacy policy'
+  '2257'
 ];
 
 /**
- * Age-verification regex patterns used both in DOM detection (content.js) and
- * in policy-page text scanning (background.js).
+ * Terms indicating a policy sentence is prohibiting or moderating adult content
+ * (e.g. Acceptable Use clauses) rather than declaring the site serves it.
+ */
+const POLICY_PROHIBITION_EXCLUSIONS = [
+  'you may not',
+  'you agree not to',
+  'you shall not',
+  'you must not',
+  'you will not',
+  'do not post',
+  'do not upload',
+  'do not submit',
+  'do not transmit',
+  'do not share',
+  'prohibited',
+  'strictly forbidden',
+  'not permitted',
+  'not allowed',
+  'is forbidden',
+  'are forbidden',
+  'zero tolerance',
+  'violation of',
+  'we prohibit',
+  'we do not allow',
+  'we do not permit',
+  'reserve the right to remove',
+  'may be removed',
+  'will be removed',
+  'report any'
+];
+
+/**
+ * Terms indicating a 2257 mention is educational/reference material rather
+ * than an adult publisher's statutory compliance statement.
+ */
+const POLICY_2257_EXCLUSIONS = [
+  'guide',
+  'overview',
+  'explanation',
+  'what is',
+  'template',
+  'generator',
+  'how to'
+];
+
+/**
+ * High-precision declarative rules (no regexes) for scanning fetched
+ * Terms of Service / legal pages for explicit adult-site declarations.
  *
- * Centralised here so both callers share the same patterns.
+ * Each rule is evaluated per sentence:
+ * - Every entry in `match_all` must match (arrays act as OR synonym groups).
+ * - No entry in `match_none` may appear in the same sentence.
  */
-const AGE_VERIFICATION_PATTERNS = [
-  /you\s+must\s+be\s+(?:at\s+least\s+)?(?:over\s+)?1[68]\s+(?:years?\s+)?(?:old)?/i,
-  /must\s+be\s+1[68]\s+or\s+older/i,
-  /only\s+(?:for\s+)?(?:users?\s+)?(?:ages?\s+)?1[68]\+/i,
-  /restricted\s+to\s+(?:ages?\s+)?1[68]\+/i,
-  /18\s+(?:and\s+)?(?:over|older|above)/i,
-  /21\s+(?:and\s+)?(?:over|older|above)/i,
-  /you\s+are\s+21\s+years?\s+of\s+age\s+or\s+older/i,
-  /age\s+(?:gate|verification|check)\b/i,
-  /confirm\s+you\s+are\s+(?:at\s+least\s+)?1[68]/i,
-  /by\s+(?:entering|accessing|using)\s+(?:this\s+)?(?:site|website|page).*?(?:you\s+)?(?:confirm|agree|certify).*?(?:18|adult)/i,
-  /(?:you\s+)?(?:confirm|certify|agree)\s+that\s+you\s+are\s+(?:at\s+least\s+)?(?:18|21)/i,
-  /old\s+enough\s+to\s+(?:view|access|use|enter)/i,
-  /age\s+restricted\s+content/i
+const POLICY_PAGE_ADULT_RULES = [
+  {
+    rule_id: 'tos_2257_usc',
+    signal: 'ICRA:2257',
+    match_all: ['18', ['usc', 'u.s.c.'], '2257'],
+    match_none: POLICY_2257_EXCLUSIONS
+  },
+  {
+    rule_id: 'tos_2257_compliance',
+    signal: 'ICRA:2257',
+    match_all: [
+      '2257',
+      [
+        'compliance statement',
+        'record-keeping',
+        'record keeping',
+        'custodian of records',
+        'exemption statement',
+        'exempt from'
+      ]
+    ],
+    match_none: POLICY_2257_EXCLUSIONS
+  },
+  {
+    rule_id: 'tos_adult_site_declaration',
+    signal: 'GENERIC:adult',
+    match_all: [
+      [
+        'this site',
+        'this website',
+        'our website',
+        'our site',
+        'the website',
+        'the site',
+        'this platform',
+        'our platform',
+        'our services',
+        'we provide',
+        'we offer'
+      ],
+      [
+        'sexually explicit',
+        'adult entertainment',
+        'pornographic',
+        'pornography',
+        'erotic content',
+        'adult-oriented',
+        'adult oriented',
+        'adult material',
+        'adult novelty',
+        'sex toys',
+        'adult toys'
+      ]
+    ],
+    match_none: POLICY_PROHIBITION_EXCLUSIONS
+  },
+  {
+    rule_id: 'tos_adult_material_attestation',
+    signal: 'GENERIC:adult',
+    match_all: [
+      [
+        'not offended by',
+        'willingly choosing to view',
+        'elect to view',
+        'requesting access to',
+        'adult-only',
+        'adults-only',
+        'adults only'
+      ],
+      [
+        'sexually explicit',
+        'adult entertainment',
+        'adult material',
+        'pornographic',
+        'pornography',
+        'erotic',
+        'nudity'
+      ]
+    ],
+    match_none: POLICY_PROHIBITION_EXCLUSIONS
+  },
+  {
+    rule_id: 'tos_adult_age_explicit_content',
+    signal: 'GENERIC:adult',
+    match_all: [
+      [
+        'at least 18',
+        '18 years of age',
+        '18 years old',
+        'age of majority',
+        'legal age'
+      ],
+      [
+        'sexually explicit',
+        'adult entertainment',
+        'adult material',
+        'pornographic',
+        'pornography',
+        'erotic content',
+        'explicit sexual'
+      ]
+    ],
+    match_none: POLICY_PROHIBITION_EXCLUSIONS
+  }
 ];
 
+const BLOCK_BOUNDARY_TAGS = new Set([
+  'p', '/p', 'div', '/div', 'li', '/li', 'br', 'br/',
+  'h1', '/h1', 'h2', '/h2', 'h3', '/h3', 'h4', '/h4', 'h5', '/h5', 'h6', '/h6',
+  'tr', '/tr', 'section', '/section', 'article', '/article', 'blockquote', '/blockquote'
+]);
+
+const SKIP_CONTENT_TAGS = ['script', 'style', 'noscript'];
+
 /**
- * Test whether a block of plain text contains age-verification language.
- * Uses AGE_VERIFICATION_PATTERNS; returns true on first match.
+ * Extract lowercased plain text from raw HTML without using regular expressions
+ * or DOM APIs (safe for MV2 background pages and MV3 service workers).
+ * Strips <script>, <style>, <noscript>, and HTML comments, and preserves
+ * sentence/block boundaries with newlines.
  */
-function matchesAgeVerificationText(text) {
-  if (!text) return false;
-  for (const pattern of AGE_VERIFICATION_PATTERNS) {
-    if (pattern.test(text)) return true;
+function extractPlainTextFromHtml(html) {
+  if (!html) return '';
+  const lower = String(html).toLowerCase();
+  const len = lower.length;
+  const out = [];
+  let i = 0;
+
+  while (i < len) {
+    const lt = lower.indexOf('<', i);
+    if (lt === -1) {
+      out.push(lower.slice(i).split('\r').join(' ').split('\n').join(' '));
+      break;
+    }
+
+    if (lt > i) {
+      out.push(lower.slice(i, lt).split('\r').join(' ').split('\n').join(' '));
+    }
+
+    // HTML comment
+    if (lower.startsWith('<!--', lt)) {
+      const commentEnd = lower.indexOf('-->', lt + 4);
+      if (commentEnd === -1) break;
+      out.push(' ');
+      i = commentEnd + 3;
+      continue;
+    }
+
+    const gt = lower.indexOf('>', lt + 1);
+    if (gt === -1) break;
+
+    const tagInner = lower.slice(lt + 1, gt).trim();
+    let tagNameEnd = 0;
+    while (
+      tagNameEnd < tagInner.length &&
+      tagInner[tagNameEnd] !== ' ' &&
+      tagInner[tagNameEnd] !== '\t' &&
+      tagInner[tagNameEnd] !== '\n' &&
+      tagInner[tagNameEnd] !== '\r' &&
+      tagInner[tagNameEnd] !== '/'
+    ) {
+      tagNameEnd++;
+    }
+    const tagName = tagInner.startsWith('/')
+      ? '/' + tagInner.slice(1, tagNameEnd === 0 ? tagInner.length : tagNameEnd).trim().split(' ')[0]
+      : tagInner.slice(0, tagNameEnd);
+
+    if (SKIP_CONTENT_TAGS.includes(tagName)) {
+      const closeTag = '</' + tagName;
+      const closeStart = lower.indexOf(closeTag, gt + 1);
+      if (closeStart === -1) break;
+      const closeEnd = lower.indexOf('>', closeStart + closeTag.length);
+      if (closeEnd === -1) break;
+      out.push('\n');
+      i = closeEnd + 1;
+      continue;
+    }
+
+    out.push(BLOCK_BOUNDARY_TAGS.has(tagName) ? '\n' : ' ');
+    i = gt + 1;
   }
-  return false;
+
+  return out
+    .join('')
+    .split('&nbsp;').join(' ')
+    .split('&amp;').join('&')
+    .split('&quot;').join('"')
+    .split('&#39;').join("'")
+    .split('&apos;').join("'")
+    .split('&sect;').join('§')
+    .split('&#167;').join('§')
+    .split('&lt;').join('<')
+    .split('&gt;').join('>');
+}
+
+/**
+ * Collapse runs of spaces/tabs into single spaces and trim.
+ */
+function collapseSpaces(str) {
+  const parts = [];
+  let inSpace = true;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === ' ' || ch === '\t') {
+      if (!inSpace) {
+        parts.push(' ');
+        inSpace = true;
+      }
+    } else {
+      parts.push(ch);
+      inSpace = false;
+    }
+  }
+  if (parts.length > 0 && parts[parts.length - 1] === ' ') {
+    parts.pop();
+  }
+  return parts.join('');
+}
+
+/**
+ * Split lowercased plain text into normalized sentences without regexes.
+ * Avoids splitting inside dotted abbreviations like "u.s.c." or "c.f.r.".
+ */
+function splitIntoSentences(text) {
+  if (!text) return [];
+  const lower = String(text).toLowerCase();
+  const sentences = [];
+  let start = 0;
+
+  for (let i = 0; i < lower.length; i++) {
+    const ch = lower[i];
+    let isBoundary = false;
+
+    if (ch === '\n' || ch === '\r' || ch === '!' || ch === '?' || ch === ';') {
+      isBoundary = true;
+    } else if (ch === '.') {
+      const next = lower[i + 1];
+      const nextIsBreak = next === undefined || next === ' ' || next === '\t' || next === '\n' || next === '\r';
+      // Don't split inside single-letter abbreviations such as "u.s.c."
+      const isAbbrev = i >= 2 && lower[i - 2] === '.';
+      if (nextIsBreak && !isAbbrev) {
+        isBoundary = true;
+      }
+    }
+
+    if (isBoundary) {
+      const slice = collapseSpaces(lower.slice(start, i));
+      if (slice.length > 0) sentences.push(slice);
+      start = i + 1;
+    }
+  }
+
+  if (start < lower.length) {
+    const tail = collapseSpaces(lower.slice(start));
+    if (tail.length > 0) sentences.push(tail);
+  }
+
+  return sentences;
+}
+
+/**
+ * Evaluate a single sentence against a declarative match_all / match_none rule.
+ */
+function matchesPolicyRule(sentence, rule) {
+  for (const term of rule.match_all) {
+    if (Array.isArray(term)) {
+      if (!term.some(subTerm => sentence.includes(subTerm))) return false;
+    } else if (!sentence.includes(term)) {
+      return false;
+    }
+  }
+  for (const excluded of rule.match_none) {
+    if (sentence.includes(excluded)) return false;
+  }
+  return true;
+}
+
+/**
+ * Scan policy-page plain text for high-precision adult-site declarations.
+ * Returns an array of matches: [{ rule_id, signal, excerpt }].
+ */
+function scanPolicyPageText(text) {
+  if (!text) return [];
+  const sentences = splitIntoSentences(text);
+  const matches = [];
+  const seenSignals = new Set();
+
+  for (const sentence of sentences) {
+    for (const rule of POLICY_PAGE_ADULT_RULES) {
+      if (seenSignals.has(rule.signal)) continue;
+      if (matchesPolicyRule(sentence, rule)) {
+        seenSignals.add(rule.signal);
+        matches.push({
+          rule_id: rule.rule_id,
+          signal: rule.signal,
+          excerpt: sentence.slice(0, 160)
+        });
+      }
+    }
+  }
+
+  return matches;
 }
 
 /**
@@ -679,8 +1001,10 @@ if (typeof module !== 'undefined' && module.exports) {
     calcMastermindDifficulty,
     META_BLOCK_VOCABULARY,
     POLICY_PAGE_LINK_PATTERNS,
-    AGE_VERIFICATION_PATTERNS,
-    matchesAgeVerificationText,
+    POLICY_PAGE_ADULT_RULES,
+    extractPlainTextFromHtml,
+    splitIntoSentences,
+    scanPolicyPageText,
     detectMetaVocabulary
   };
 }
