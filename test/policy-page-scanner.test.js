@@ -54,6 +54,10 @@ const educational2257Text =
   'This guide provides an overview and explanation of 18 U.S.C. 2257 record-keeping requirements.';
 assert.deepStrictEqual(signalsFor(educational2257Text), []);
 
+const bareCitation2257Text =
+  'For questions regarding 18 U.S.C. 2257, please consult your own legal counsel.';
+assert.deepStrictEqual(signalsFor(bareCitation2257Text), []);
+
 const streetAddress2257 =
   'Send all legal notices to our corporate headquarters at 2257 Main Street, Austin, TX.';
 assert.deepStrictEqual(signalsFor(streetAddress2257), []);

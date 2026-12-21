@@ -649,7 +649,21 @@ const POLICY_PAGE_ADULT_RULES = [
   {
     rule_id: 'tos_2257_usc',
     signal: 'ICRA:2257',
-    match_all: ['18', ['usc', 'u.s.c.'], '2257'],
+    match_all: [
+      '18',
+      ['usc', 'u.s.c.'],
+      '2257',
+      [
+        'compliance',
+        'custodian',
+        'record-keeping',
+        'record keeping',
+        'records',
+        'exempt',
+        'exemption',
+        'statement'
+      ]
+    ],
     match_none: POLICY_2257_EXCLUSIONS
   },
   {
