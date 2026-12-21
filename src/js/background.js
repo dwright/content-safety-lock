@@ -85,10 +85,12 @@ async function pruneStaleCache() {
 }
 
 /**
- * Fetch a single URL and extract plain text from the HTML response.
+ * Fetch a single same-origin URL and extract plain text from the HTML response.
+ * Rejects responses that redirect to a different origin so cross-origin text is
+ * neither classified nor surfaced in block details.
  * Returns the lowercased text content, or null on failure.
  */
-async function fetchPolicyPageText(url) {
+async function fetchPolicyPageText(url, expectedOrigin) {
   try {
     const response = await fetch(url, {
       method: 'GET',
@@ -97,6 +99,18 @@ async function fetchPolicyPageText(url) {
       signal: AbortSignal.timeout(8000)
     });
     if (!response.ok) return null;
+    if (expectedOrigin && response.url) {
+      let finalOrigin;
+      try {
+        finalOrigin = new URL(response.url).origin;
+      } catch {
+        return null;
+      }
+      if (finalOrigin !== expectedOrigin) {
+        console.log('[BG] Skipping cross-origin policy redirect:', url, '->', response.url);
+        return null;
+      }
+    }
     const html = await response.text();
     if (typeof extractPlainTextFromHtml === 'function') {
       return extractPlainTextFromHtml(html);
@@ -118,8 +132,11 @@ async function fetchPolicyPageText(url) {
  */
 async function fetchAndScanPolicyPages(candidateUrls, originUrl) {
   let hostname;
+  let expectedOrigin;
   try {
-    hostname = new URL(originUrl).hostname;
+    const parsedOrigin = new URL(originUrl);
+    hostname = parsedOrigin.hostname;
+    expectedOrigin = parsedOrigin.origin;
   } catch {
     return { signals: [], details: [] };
   }
@@ -148,7 +165,7 @@ async function fetchAndScanPolicyPages(candidateUrls, originUrl) {
 
   for (const url of candidateUrls.slice(0, 3)) {
     console.log('[BG] Fetching policy page:', url);
-    const text = await fetchPolicyPageText(url);
+    const text = await fetchPolicyPageText(url, expectedOrigin);
     if (!text) continue;
 
     if (typeof scanPolicyPageText === 'function') {
