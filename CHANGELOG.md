@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.4] - 2026-12-21
+
+### Changed
+
+- **Policy-page scanning (`src/js/utils.js`, `src/js/background.js`, `src/js/content.js`)**:
+  - Removed the `AGE_VERIFICATION_PATTERNS` regular expressions and
+    `detectMetaVocabulary` scan from Terms of Service / policy-page scanning so
+    standard "must be 18+" legalese and Acceptable Use prohibitions on
+    mainstream sites (e.g. e-commerce and supplement stores) no longer trigger
+    false-positive blocks.
+  - Replaced policy-page scanning with non-regex, sentence-scoped declarative
+    rules (`POLICY_PAGE_ADULT_RULES` / `scanPolicyPageText`) targeting only
+    high-precision adult-site declarations: statutory 18 U.S.C. § 2257 notices
+    (`ICRA:2257`) and explicit adult-content self-declarations (`GENERIC:adult`),
+    with exclusions for content denials and Acceptable Use prohibitions.
+  - Added regex-free HTML text extraction (`extractPlainTextFromHtml`) that
+    strips `<script>`, `<style>`, `<noscript>`, and HTML comments while
+    preserving block-level sentence boundaries.
+  - Restricted policy-page link discovery to same-origin links, narrowed
+    `POLICY_PAGE_LINK_PATTERNS` (removed `privacy policy` and `about us`, added
+    `2257`), rejected cross-origin redirects on fetched policy pages, bumped
+    `POLICY_CACHE_VERSION` to `2` to invalidate stale hostname cache entries,
+    and included the matched rule ID and excerpt in block details.
+
 ## [1.5.3] - 2026-11-21
 
 ### Changed
