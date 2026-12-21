@@ -104,6 +104,10 @@ const adultSiteDeclaration =
   'This website contains sexually explicit material intended for consenting adults.';
 assert.deepStrictEqual(signalsFor(adultSiteDeclaration), ['GENERIC:adult']);
 
+const explicitSexualDeclaration =
+  'This website contains explicit sexual content.';
+assert.deepStrictEqual(signalsFor(explicitSexualDeclaration), ['GENERIC:adult']);
+
 const adultDeclarationWithMinorWarning =
   'This website contains sexually explicit material and minors are not permitted to access it; if you are under 18 you must not enter.';
 assert.deepStrictEqual(signalsFor(adultDeclarationWithMinorWarning), ['GENERIC:adult']);

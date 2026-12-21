@@ -701,6 +701,7 @@ const POLICY_PAGE_ADULT_RULES = [
       ],
       [
         'sexually explicit',
+        'explicit sexual',
         'adult entertainment',
         'pornographic',
         'pornography',
@@ -730,6 +731,7 @@ const POLICY_PAGE_ADULT_RULES = [
       ],
       [
         'sexually explicit',
+        'explicit sexual',
         'adult entertainment',
         'adult material',
         'pornographic',
