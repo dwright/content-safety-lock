@@ -28,7 +28,8 @@ let activeMastermindBoard = null;
  * Load state from background
  */
 async function loadState() {
-  const response = await browserAPI.runtime.sendMessage({ type: 'GET_STATE' });
+  const response = await requestFromBackground({ type: 'GET_STATE' });
+  if (response.error) throw new Error(`Background could not load state: ${response.error}`);
   currentState = response.state;
   managedKeys = response.managedKeys || [];
   managedLocked = Boolean(response.managedLocked);
@@ -36,12 +37,34 @@ async function loadState() {
   return currentState;
 }
 
+/**
+ * Report which part of the extension is failing, for the load error panel.
+ */
+async function probeStateLoadFailure() {
+  const probe = (run) => Promise.race([
+    Promise.resolve().then(run).then(
+      (result) => (result ? 'ok' : 'empty reply'),
+      (err) => `error (${err?.message || String(err)})`
+    ),
+    new Promise((resolve) => setTimeout(() => resolve('no reply'), 3000))
+  ]);
+  const [background, storage] = await Promise.all([
+    probe(() => browserAPI.runtime.sendMessage({ type: 'PING' })),
+    probe(() => browserAPI.storage.local.get('state'))
+  ]);
+  return `Background: ${background}. Storage: ${storage}. Version: ${browserAPI.runtime.getManifest().version}.`;
+}
+
 function showStateLoadError(err) {
   document.querySelectorAll('.tabs, .tab-content').forEach(el => { el.style.display = 'none'; });
   const panel = document.getElementById('state-load-error');
   if (!panel) return;
   const detail = document.getElementById('state-load-error-detail');
-  if (detail) detail.textContent = `Details: ${err?.message || String(err)}`;
+  if (detail) {
+    const message = `Details: ${err?.message || String(err)}`;
+    detail.textContent = message;
+    probeStateLoadFailure().then((result) => { detail.textContent = `${message}. ${result}`; });
+  }
   panel.style.display = 'block';
   document.getElementById('state-load-retry')?.addEventListener('click', () => location.reload(), { once: true });
 }
@@ -56,6 +79,14 @@ function applyManagedTabVisibility() {
 }
 
 /**
+ * CHECK_PIN_STATUS saves state when an unlock has expired, so a repeated
+ * request could overwrite newer settings.
+ */
+function checkPINStatus() {
+  return requestFromBackground({ type: 'CHECK_PIN_STATUS' }, { attempts: 1 });
+}
+
+/**
  * Update state in background
  */
 async function updateState(updates) {
@@ -66,6 +97,19 @@ async function updateState(updates) {
   await loadState();
 }
 
+/**
+ * Decide whether the General tab is locked by policy, self-lock, or PIN.
+ */
+async function refreshGeneralTabLock() {
+  await loadState();
+  if (managedLocked || currentState.selfLock.active) {
+    isGeneralTabLocked = true;
+    return;
+  }
+  const pinStatus = await checkPINStatus();
+  isGeneralTabLocked = pinStatus.isLocked;
+}
+
 // ============ Tab Navigation ============
 
 document.querySelectorAll('.tab-button').forEach(button => {
@@ -74,22 +118,12 @@ document.querySelectorAll('.tab-button').forEach(button => {
     
     // Check PIN lock and self-lock if accessing general tab
     if (tabName === 'general') {
-      await loadState();
-      
-      // Admin-managed lock takes priority — no unlock possible
-      if (managedLocked) {
-        isGeneralTabLocked = true;
-      } else if (currentState.selfLock.active) {
-        // Self-lock is active
-        isGeneralTabLocked = true;
-      } else {
-        // Otherwise check PIN status
-        const pinStatus = await browserAPI.runtime.sendMessage({ type: 'CHECK_PIN_STATUS' });
-        if (pinStatus.isLocked) {
-          isGeneralTabLocked = true;
-        } else {
-          isGeneralTabLocked = false;
-        }
+      try {
+        await refreshGeneralTabLock();
+      } catch (err) {
+        console.error('[Options] Failed to check settings lock:', err);
+        showStateLoadError(err);
+        return;
       }
       
       updateGeneralTabView();
@@ -110,7 +144,10 @@ document.querySelectorAll('.tab-button').forEach(button => {
     
     // Refresh tab content
     if (tabName === 'self-lock') {
-      refreshSelfLockStatus();
+      refreshSelfLockStatus().catch((err) => {
+        console.error('[Options] Failed to refresh self-lock status:', err);
+        showStateLoadError(err);
+      });
     }
     if (tabName === 'about') {
       loadAboutTab();
@@ -141,7 +178,7 @@ async function updateGeneralTabView() {
     
     // Show lock button only if PIN is set
     try {
-      const pinStatus = await browserAPI.runtime.sendMessage({ type: 'CHECK_PIN_STATUS' });
+      const pinStatus = await checkPINStatus();
       if (lockButtonContainer) {
         lockButtonContainer.style.display = pinStatus.hasPIN ? 'block' : 'none';
       }
@@ -771,7 +808,7 @@ function setupAutoSave() {
  */
 async function updatePINStatusDisplay() {
   try {
-    const pinStatus = await browserAPI.runtime.sendMessage({ type: 'CHECK_PIN_STATUS' });
+    const pinStatus = await checkPINStatus();
     const display = document.getElementById('pin-status-display');
     const currentPinGroup = document.getElementById('current-pin-group');
     const newPinLabel = document.getElementById('new-pin-label');
@@ -927,7 +964,7 @@ function resetPINInactivityTimer() {
   }
   
   pinLockTimeout = setTimeout(async () => {
-    const pinStatus = await browserAPI.runtime.sendMessage({ type: 'CHECK_PIN_STATUS' });
+    const pinStatus = await checkPINStatus();
     if (pinStatus.hasPIN) {
       // Lock the general tab view
       const generalTab = document.getElementById('general');
@@ -946,7 +983,7 @@ function resetPINInactivityTimer() {
 async function updatePIN() {
   const currentPinInput = document.getElementById('current-pin');
   const newPin = document.getElementById('new-pin').value;
-  const pinStatus = await browserAPI.runtime.sendMessage({ type: 'CHECK_PIN_STATUS' });
+  const pinStatus = await checkPINStatus();
   
   // If PIN is already set, verify the current PIN
   if (pinStatus.hasPIN) {
@@ -1933,34 +1970,16 @@ function showAlert(containerId, message, type) {
 // ============ Initialization ============
 
 document.addEventListener('DOMContentLoaded', async () => {
-  // Load state first
   try {
-    await loadState();
-    if (!currentState) throw new Error('No state returned from background');
+    await initializeOptionsPage();
   } catch (err) {
-    console.error('[Options] Failed to load state:', err);
+    console.error('[Options] Failed to initialize settings page:', err);
     showStateLoadError(err);
-    return;
   }
-  
-  // Check if admin-managed lock, self-lock, or PIN lock applies
-  if (managedLocked) {
-    // Administrator policy lock — no unlock possible
-    isGeneralTabLocked = true;
-  } else if (currentState.selfLock.active) {
-    // Self-lock is active - general tab is locked
-    isGeneralTabLocked = true;
-  } else {
-    // Check PIN status
-    const pinStatus = await browserAPI.runtime.sendMessage({ type: 'CHECK_PIN_STATUS' });
-    if (pinStatus.isLocked) {
-      // PIN is set and locked - show locked view
-      isGeneralTabLocked = true;
-    } else {
-      // PIN is not locked
-      isGeneralTabLocked = false;
-    }
-  }
+});
+
+async function initializeOptionsPage() {
+  await refreshGeneralTabLock();
   
   // Load general settings (includes Safe Request settings)
   await loadGeneralSettings();
@@ -1979,7 +1998,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   
   // Setup other tabs
   setupTimeIntervalPickers();
-  refreshSelfLockStatus();
+  await refreshSelfLockStatus();
   await updatePINStatusDisplay();
   
   if (!isGeneralTabLocked) {
@@ -2001,4 +2020,4 @@ document.addEventListener('DOMContentLoaded', async () => {
       lockGeneralSettings();
     });
   }
-});
+}
