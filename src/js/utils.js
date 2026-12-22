@@ -1008,6 +1008,44 @@ function detectMetaVocabulary(headElement, rawText) {
   return signals;
 }
 
+// ============ Background Messaging ============
+
+const BACKGROUND_RETRY_INTERVAL_MS = 2500;
+const BACKGROUND_MAX_ATTEMPTS = 4;
+
+/**
+ * Send a message to the background, resending until it answers.
+ *
+ * sendMessage has no timeout, so a stalled background leaves it pending
+ * forever. Messages may be delivered more than once, so only use this for
+ * requests that are safe to repeat.
+ */
+function requestFromBackground(message) {
+  return new Promise((resolve, reject) => {
+    let attempts = 0;
+    let timer = null;
+    let lastError = null;
+
+    const attempt = () => {
+      if (attempts === BACKGROUND_MAX_ATTEMPTS) {
+        reject(lastError || new Error('The background process did not respond'));
+        return;
+      }
+      attempts++;
+      timer = setTimeout(attempt, BACKGROUND_RETRY_INTERVAL_MS);
+      browserAPI.runtime.sendMessage(message).then((response) => {
+        if (!response) return;
+        clearTimeout(timer);
+        resolve(response);
+      }).catch((err) => {
+        lastError = err;
+      });
+    };
+
+    attempt();
+  });
+}
+
 // ============ Export for use in different contexts ============
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
@@ -1037,6 +1075,7 @@ if (typeof module !== 'undefined' && module.exports) {
     extractPlainTextFromHtml,
     splitIntoSentences,
     scanPolicyPageText,
-    detectMetaVocabulary
+    detectMetaVocabulary,
+    requestFromBackground
   };
 }

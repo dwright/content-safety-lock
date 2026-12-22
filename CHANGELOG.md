@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Settings page (`src/js/options.js`, `src/js/utils.js`): when the background
+  process does not answer, the page now resends the request and, after 10
+  seconds, shows the "couldn't load its settings" error with Retry. Previously
+  it waited forever with a blank Self-Lock status and duration picker.
+
 ## [1.5.4] - 2026-12-21
 
 ### Changed
