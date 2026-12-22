@@ -29,6 +29,7 @@ let activeMastermindBoard = null;
  */
 async function loadState() {
   const response = await requestFromBackground({ type: 'GET_STATE' });
+  if (response.error) throw new Error(`Background could not load state: ${response.error}`);
   currentState = response.state;
   managedKeys = response.managedKeys || [];
   managedLocked = Boolean(response.managedLocked);
@@ -36,12 +37,34 @@ async function loadState() {
   return currentState;
 }
 
+/**
+ * Report which part of the extension is failing, for the load error panel.
+ */
+async function probeStateLoadFailure() {
+  const probe = (run) => Promise.race([
+    Promise.resolve().then(run).then(
+      (result) => (result ? 'ok' : 'empty reply'),
+      (err) => `error (${err?.message || String(err)})`
+    ),
+    new Promise((resolve) => setTimeout(() => resolve('no reply'), 3000))
+  ]);
+  const [background, storage] = await Promise.all([
+    probe(() => browserAPI.runtime.sendMessage({ type: 'PING' })),
+    probe(() => browserAPI.storage.local.get('state'))
+  ]);
+  return `Background: ${background}. Storage: ${storage}. Version: ${browserAPI.runtime.getManifest().version}.`;
+}
+
 function showStateLoadError(err) {
   document.querySelectorAll('.tabs, .tab-content').forEach(el => { el.style.display = 'none'; });
   const panel = document.getElementById('state-load-error');
   if (!panel) return;
   const detail = document.getElementById('state-load-error-detail');
-  if (detail) detail.textContent = `Details: ${err?.message || String(err)}`;
+  if (detail) {
+    const message = `Details: ${err?.message || String(err)}`;
+    detail.textContent = message;
+    probeStateLoadFailure().then((result) => { detail.textContent = `${message}. ${result}`; });
+  }
   panel.style.display = 'block';
   document.getElementById('state-load-retry')?.addEventListener('click', () => location.reload(), { once: true });
 }

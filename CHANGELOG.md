@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   process does not answer, the page now resends the request and, after 10
   seconds, shows the "couldn't load its settings" error with Retry. Previously
   it waited forever with a blank Self-Lock status and duration picker.
+- The settings load error now says whether the background process and storage
+  are responding.
 
 ## [1.5.4] - 2026-12-21
 

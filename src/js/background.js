@@ -764,9 +764,18 @@ browserAPI.runtime.onMessage.addListener(async (message, sender) => {
     return { shouldBlock: false };
   }
   
+  if (message.type === 'PING') {
+    return { success: true };
+  }
+
   if (message.type === 'GET_STATE') {
-    const state = await loadState();
-    return { state, managedKeys: state.managedKeys || [], managedLocked: Boolean(state.managedLocked) };
+    try {
+      const state = await loadState();
+      return { state, managedKeys: state.managedKeys || [], managedLocked: Boolean(state.managedLocked) };
+    } catch (err) {
+      console.error('[BG] Failed to load state:', err);
+      return { error: err?.message || String(err) };
+    }
   }
 
   if (message.type === 'GET_DEBUG_INFO') {
