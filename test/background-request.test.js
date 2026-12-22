@@ -4,14 +4,14 @@ const { requestFromBackground } = require('../src/js/utils');
 const never = () => new Promise(() => {});
 const realSetTimeout = global.setTimeout;
 
-async function run(replies) {
+async function run(replies, options) {
   let calls = 0;
   global.browserAPI = {
     runtime: { sendMessage: () => replies[Math.min(calls++, replies.length - 1)]() }
   };
   global.setTimeout = (fn) => realSetTimeout(fn, 5);
   try {
-    return { response: await requestFromBackground({ type: 'GET_STATE' }), calls };
+    return { response: await requestFromBackground({ type: 'GET_STATE' }, options), calls };
   } catch (error) {
     return { error, calls };
   } finally {
@@ -33,6 +33,8 @@ async function run(replies) {
   const silent = await run([never]);
   assert.match(silent.error.message, /did not respond/);
   assert.strictEqual(silent.calls, 4);
+
+  assert.strictEqual((await run([never], { attempts: 1 })).calls, 1);
 
   const failing = await run([() => Promise.reject(new Error('no receiver'))]);
   assert.strictEqual(failing.error.message, 'no receiver');

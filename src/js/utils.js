@@ -1010,29 +1010,29 @@ function detectMetaVocabulary(headElement, rawText) {
 
 // ============ Background Messaging ============
 
-const BACKGROUND_RETRY_INTERVAL_MS = 2500;
+const BACKGROUND_TIMEOUT_MS = 10000;
 const BACKGROUND_MAX_ATTEMPTS = 4;
 
 /**
- * Send a message to the background, resending until it answers.
+ * Send a message to the background, resending until it answers or times out.
  *
  * sendMessage has no timeout, so a stalled background leaves it pending
- * forever. Messages may be delivered more than once, so only use this for
- * requests that are safe to repeat.
+ * forever. Messages may be delivered more than once, so pass `attempts: 1` for
+ * requests that write state.
  */
-function requestFromBackground(message) {
+function requestFromBackground(message, { attempts: maxAttempts = BACKGROUND_MAX_ATTEMPTS } = {}) {
   return new Promise((resolve, reject) => {
     let attempts = 0;
     let timer = null;
     let lastError = null;
 
     const attempt = () => {
-      if (attempts === BACKGROUND_MAX_ATTEMPTS) {
+      if (attempts === maxAttempts) {
         reject(lastError || new Error('The background process did not respond'));
         return;
       }
       attempts++;
-      timer = setTimeout(attempt, BACKGROUND_RETRY_INTERVAL_MS);
+      timer = setTimeout(attempt, BACKGROUND_TIMEOUT_MS / maxAttempts);
       browserAPI.runtime.sendMessage(message).then((response) => {
         if (!response) return;
         clearTimeout(timer);

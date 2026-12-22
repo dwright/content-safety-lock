@@ -56,6 +56,14 @@ function applyManagedTabVisibility() {
 }
 
 /**
+ * CHECK_PIN_STATUS saves state when an unlock has expired, so a repeated
+ * request could overwrite newer settings.
+ */
+function checkPINStatus() {
+  return requestFromBackground({ type: 'CHECK_PIN_STATUS' }, { attempts: 1 });
+}
+
+/**
  * Update state in background
  */
 async function updateState(updates) {
@@ -75,7 +83,7 @@ async function refreshGeneralTabLock() {
     isGeneralTabLocked = true;
     return;
   }
-  const pinStatus = await requestFromBackground({ type: 'CHECK_PIN_STATUS' });
+  const pinStatus = await checkPINStatus();
   isGeneralTabLocked = pinStatus.isLocked;
 }
 
@@ -147,7 +155,7 @@ async function updateGeneralTabView() {
     
     // Show lock button only if PIN is set
     try {
-      const pinStatus = await requestFromBackground({ type: 'CHECK_PIN_STATUS' });
+      const pinStatus = await checkPINStatus();
       if (lockButtonContainer) {
         lockButtonContainer.style.display = pinStatus.hasPIN ? 'block' : 'none';
       }
@@ -777,7 +785,7 @@ function setupAutoSave() {
  */
 async function updatePINStatusDisplay() {
   try {
-    const pinStatus = await requestFromBackground({ type: 'CHECK_PIN_STATUS' });
+    const pinStatus = await checkPINStatus();
     const display = document.getElementById('pin-status-display');
     const currentPinGroup = document.getElementById('current-pin-group');
     const newPinLabel = document.getElementById('new-pin-label');
@@ -933,7 +941,7 @@ function resetPINInactivityTimer() {
   }
   
   pinLockTimeout = setTimeout(async () => {
-    const pinStatus = await requestFromBackground({ type: 'CHECK_PIN_STATUS' });
+    const pinStatus = await checkPINStatus();
     if (pinStatus.hasPIN) {
       // Lock the general tab view
       const generalTab = document.getElementById('general');
@@ -952,7 +960,7 @@ function resetPINInactivityTimer() {
 async function updatePIN() {
   const currentPinInput = document.getElementById('current-pin');
   const newPin = document.getElementById('new-pin').value;
-  const pinStatus = await requestFromBackground({ type: 'CHECK_PIN_STATUS' });
+  const pinStatus = await checkPINStatus();
   
   // If PIN is already set, verify the current PIN
   if (pinStatus.hasPIN) {
